@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
+  <title>Git Manager</title>
+  <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script defer src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
+  <script defer src="./shortcuts-ui.js"></script>
+  <script defer src="./renderer.js"></script>
+</head>
+<body>
+  <header class="titlebar">
+    <span class="brand-mark" aria-hidden="true"><i class="terminal-icon"></i></span>
+    <span>Git Manager</span>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" aria-labelledby="projects-title">
+      <div class="sidebar-header">
+        <h2 id="projects-title">项目</h2>
+        <button class="add-button" id="add-project" type="button" aria-label="添加项目" title="添加项目"><i class="plus-icon" aria-hidden="true"></i></button>
+      </div>
+      <div class="project-filters">
+        <div class="search-box">
+          <i class="search-icon" aria-hidden="true"></i>
+          <input id="project-search" type="search" placeholder="搜索项目" aria-label="搜索项目" autocomplete="off" spellcheck="false">
+        </div>
+        <label class="sort-control" for="project-sort">排序
+          <select id="project-sort">
+            <option value="recent">最近打开</option>
+            <option value="name">名称升序</option>
+          </select>
+        </label>
+      </div>
+      <ul class="project-list" id="project-list"></ul>
+      <p class="sidebar-empty" id="sidebar-empty" role="status" hidden>暂无项目</p>
+      <footer class="sidebar-footer">
+        <button class="settings-button" id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings-dialog"><i class="settings-icon" aria-hidden="true">⚙︎</i>设置</button>
+      </footer>
+    </aside>
+    <main class="workspace">
+      <section class="terminal-card" aria-label="Git Bash">
+        <header class="terminal-header">
+          <div class="terminal-navigation">
+            <h1 class="terminal-title" id="terminal-title"><i class="terminal-icon" aria-hidden="true"></i>Git Bash</h1>
+            <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="Git Bash 标签" hidden></div>
+            <button class="new-tab-button" id="new-terminal" type="button" aria-label="新建 Git Bash 标签" title="请先选择项目" disabled><i class="plus-icon" aria-hidden="true"></i></button>
+          </div>
+          <div class="terminal-controls">
+            <button class="reopen-button" id="reopen-terminal" type="button" hidden>重新打开</button>
+            <span class="terminal-status" id="terminal-status" role="status" data-phase="idle">未打开</span>
+          </div>
+        </header>
+        <div class="terminal-body" id="terminal-body">
+          <div class="terminal-placeholder" id="terminal-placeholder">
+            <span class="terminal-illustration" aria-hidden="true"><i class="terminal-icon"></i></span>
+            <h2 id="placeholder-title">打开项目终端</h2>
+            <p id="placeholder-text">点击项目列表旁的「+」选择文件夹。</p>
+            <button class="primary-button" id="placeholder-action" type="button" hidden>打开 Git Bash</button>
+          </div>
+        </div>
+      </section>
+      <section class="shortcut-bar" id="shortcut-bar" aria-label="快捷指令" hidden>
+        <div class="shortcut-buttons" id="shortcut-buttons"></div>
+      </section>
+      <div class="toast" id="toast" role="alert" hidden></div>
+    </main>
+  </div>
+  <dialog class="settings-dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <header class="settings-dialog-header">
+      <h2 id="settings-title">设置</h2>
+      <button class="dialog-close" id="close-settings" type="button" aria-label="关闭设置" title="关闭">×</button>
+    </header>
+    <div class="settings-layout">
+      <nav class="settings-menu" aria-label="设置菜单">
+        <button class="settings-menu-item" id="settings-shortcuts-menu" type="button" aria-current="page" aria-controls="settings-shortcuts-panel" autofocus>快捷指令</button>
+      </nav>
+      <section class="settings-panel" id="settings-shortcuts-panel" aria-labelledby="settings-shortcuts-title">
+        <header class="settings-panel-header">
+          <h3 id="settings-shortcuts-title">快捷指令</h3>
+          <button class="add-button" id="add-shortcut" type="button" aria-label="添加快捷指令" title="添加快捷指令"><i class="plus-icon" aria-hidden="true"></i></button>
+        </header>
+        <p class="shortcut-error" id="shortcut-error" role="alert" hidden></p>
+        <div class="shortcut-list-view" id="shortcut-list-view">
+          <ul class="shortcut-list" id="shortcut-list" hidden></ul>
+          <p class="shortcut-empty" id="shortcut-empty">暂无快捷指令</p>
+        </div>
+        <form class="shortcut-form" id="shortcut-form" hidden>
+          <h4 id="shortcut-form-title">添加指令</h4>
+          <label for="shortcut-name">名称</label>
+          <input id="shortcut-name" placeholder="例如 Git 状态" maxlength="48" required>
+          <label for="shortcut-command">Bash 命令</label>
+          <input id="shortcut-command" placeholder="例如 git status" maxlength="4096" required spellcheck="false" autocomplete="off">
+          <label class="shortcut-checkbox"><input id="shortcut-auto-run" type="checkbox">点击后立即执行</label>
+          <div class="shortcut-form-actions">
+            <button class="secondary-button" id="cancel-shortcut-edit" type="button">取消</button>
+            <button class="primary-button" id="save-shortcut" type="submit">添加</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </dialog>
+</body>
+</html>
