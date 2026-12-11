@@ -20,14 +20,15 @@ function setupShortcuts(api, sendShortcut, report) {
   let editingId = null;
   let terminalAvailable = false;
   let saving = false;
-  let draggedRow;
-  let dropRow;
+  let draggedItem;
+  let dropItem;
 
   function setTerminalAvailable(available) {
     terminalAvailable = available;
-    for (const button of buttons.children) {
-      button.disabled = !available;
-      button.title = available ? button.dataset.hint : '请先打开 Git Bash';
+    for (const button of buttons.querySelectorAll('.shortcut-button')) {
+      button.setAttribute('aria-disabled', String(!available));
+      const hint = available ? button.dataset.hint : '请先打开 Git Bash';
+      button.title = button.draggable ? `${hint}\n按住拖动排序` : hint;
     }
   }
 
@@ -55,45 +56,51 @@ function setupShortcuts(api, sendShortcut, report) {
   }
 
   function clearDropMarker() {
-    if (dropRow) delete dropRow.dataset.drop;
-    dropRow = undefined;
+    if (dropItem) delete dropItem.dataset.drop;
+    dropItem = undefined;
   }
 
   function finishDrag() {
     clearDropMarker();
-    draggedRow?.classList.remove('shortcut-dragging');
-    draggedRow = undefined;
+    draggedItem?.classList.remove('shortcut-dragging');
+    draggedItem = undefined;
   }
 
-  function dropPlacement(clientY) {
-    for (const row of list.children) {
-      const rect = row.getBoundingClientRect();
-      if (clientY < rect.top + rect.height / 2) return { row, after: false };
+  function dropPlacement(container, horizontal, event) {
+    const position = horizontal ? event.clientX : event.clientY;
+    for (const item of container.children) {
+      const rect = item.getBoundingClientRect();
+      const midpoint = horizontal ? rect.left + rect.width / 2 : rect.top + rect.height / 2;
+      if (position < midpoint) return { item, after: false };
     }
-    return { row: list.lastElementChild, after: true };
+    return { item: container.lastElementChild, after: true };
+  }
+
+  function bindShortcutDrag(handle, item) {
+    handle.draggable = shortcuts.length > 1;
+    handle.addEventListener('dragstart', event => {
+      if (saving) {
+        event.preventDefault();
+        return;
+      }
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('application/x-git-manager-shortcut', item.dataset.shortcutId);
+      const rect = item.getBoundingClientRect();
+      event.dataTransfer.setDragImage(item, event.clientX - rect.left, event.clientY - rect.top);
+      draggedItem = item;
+      item.classList.add('shortcut-dragging');
+    });
+    handle.addEventListener('dragend', finishDrag);
   }
 
   function createDragHandle(row, shortcut) {
     const grip = document.createElement('button');
     grip.type = 'button';
     grip.className = 'shortcut-drag-handle';
-    grip.draggable = true;
     grip.title = '拖动排序，或使用上下方向键';
     grip.setAttribute('aria-label', `调整 ${shortcut.name} 的顺序`);
     grip.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown');
-    grip.addEventListener('dragstart', event => {
-      if (saving) {
-        event.preventDefault();
-        return;
-      }
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('application/x-git-manager-shortcut', shortcut.id);
-      const rect = row.getBoundingClientRect();
-      event.dataTransfer.setDragImage(row, event.clientX - rect.left, event.clientY - rect.top);
-      draggedRow = row;
-      row.classList.add('shortcut-dragging');
-    });
-    grip.addEventListener('dragend', finishDrag);
+    bindShortcutDrag(grip, row);
     grip.addEventListener('keydown', event => {
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
       event.preventDefault();
@@ -112,13 +119,23 @@ function setupShortcuts(api, sendShortcut, report) {
     finishDrag();
     bar.hidden = shortcuts.length === 0;
     buttons.replaceChildren(...shortcuts.map(shortcut => {
+      const item = document.createElement('span');
+      item.className = 'shortcut-button-item';
+      item.dataset.shortcutId = shortcut.id;
       const button = document.createElement('button');
       button.className = 'shortcut-button';
       button.type = 'button';
       button.textContent = shortcut.name;
       button.dataset.hint = `${shortcut.runImmediately ? '立即执行' : '填入终端'} · ${shortcut.command}`;
-      button.addEventListener('click', () => sendShortcut(shortcut));
-      return button;
+      item.append(button);
+      bindShortcutDrag(button, item);
+      let didDrag = false;
+      button.addEventListener('pointerdown', () => { didDrag = false; });
+      button.addEventListener('dragstart', () => { didDrag = true; });
+      button.addEventListener('click', event => {
+        if (terminalAvailable && (!didDrag || event.detail === 0)) sendShortcut(shortcut);
+      });
+      return item;
     }));
     setTerminalAvailable(terminalAvailable);
     list.hidden = shortcuts.length === 0;
@@ -175,7 +192,9 @@ function setupShortcuts(api, sendShortcut, report) {
       if (returnToList) showList();
     } catch (error) {
       console.error(error);
-      showError('无法保存快捷指令。请检查用户数据目录是否可访问。');
+      const message = '无法保存快捷指令。请检查用户数据目录是否可访问。';
+      if (dialog.open) showError(message);
+      else report(message);
       return;
     } finally {
       saving = false;
@@ -191,30 +210,35 @@ function setupShortcuts(api, sendShortcut, report) {
     else if (returnToList || !dialog.contains(document.activeElement)) add.focus();
   }
 
-  list.addEventListener('dragover', event => {
-    if (!draggedRow || saving) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    const { row, after } = dropPlacement(event.clientY);
-    if (dropRow !== row) clearDropMarker();
-    if (row !== draggedRow) {
-      dropRow = row;
-      dropRow.dataset.drop = after ? 'after' : 'before';
-    }
-  });
-  list.addEventListener('dragleave', event => {
-    if (!list.contains(event.relatedTarget)) clearDropMarker();
-  });
-  list.addEventListener('drop', event => {
-    if (!draggedRow || saving) return;
-    event.preventDefault();
-    const { row, after } = dropPlacement(event.clientY);
-    const id = draggedRow.dataset.shortcutId;
-    finishDrag();
-    if (id !== row.dataset.shortcutId) {
-      void update(() => api.moveShortcut(id, row.dataset.shortcutId, after));
-    }
-  });
+  function bindDropZone(container, horizontal) {
+    container.addEventListener('dragover', event => {
+      if (draggedItem?.parentElement !== container || saving) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      const { item, after } = dropPlacement(container, horizontal, event);
+      if (dropItem !== item) clearDropMarker();
+      if (item !== draggedItem) {
+        dropItem = item;
+        dropItem.dataset.drop = after ? 'after' : 'before';
+      }
+    });
+    container.addEventListener('dragleave', event => {
+      if (!container.contains(event.relatedTarget)) clearDropMarker();
+    });
+    container.addEventListener('drop', event => {
+      if (draggedItem?.parentElement !== container || saving) return;
+      event.preventDefault();
+      const { item, after } = dropPlacement(container, horizontal, event);
+      const id = draggedItem.dataset.shortcutId;
+      finishDrag();
+      if (id !== item.dataset.shortcutId) {
+        void update(() => api.moveShortcut(id, item.dataset.shortcutId, after));
+      }
+    });
+  }
+
+  bindDropZone(list, false);
+  bindDropZone(buttons, true);
 
   settingsButton.addEventListener('click', () => {
     showList();

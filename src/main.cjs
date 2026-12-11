@@ -3,11 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Projects } = require('./projects.cjs');
 const { Shortcuts } = require('./shortcuts.cjs');
-const { findGitBash, openGitBash } = require('./git-bash.cjs');
+const { createReadlineConfig, findGitBash, openGitBash } = require('./git-bash.cjs');
+const { isIdeChoice, openProjectInIde } = require('./ide.cjs');
 
 let window;
 let projects;
 let shortcuts;
+let inputrc;
 let quitting = false;
 const sessions = new Map();
 
@@ -63,7 +65,7 @@ function startTerminal(projectId, token, cols, rows) {
   }
 
   try {
-    const terminal = openGitBash(bash, project.directory, cols, rows);
+    const terminal = openGitBash(bash, project.directory, cols, rows, inputrc);
     const session = { projectId, terminal, closing: false };
     const data = terminal.onData(value => {
       if (!session.closing) send('terminal:data', { token, value });
@@ -104,6 +106,14 @@ function registerIpc() {
     return projects.snapshot();
   });
   handle('projects:select', id => projects.select(id));
+  handle('projects:set-ide', (id, ide) => {
+    if (!isIdeChoice(ide)) throw new Error('Invalid IDE preference');
+    return projects.setIde(id, ide);
+  });
+  handle('projects:open-in-ide', id => {
+    const project = projects.get(id);
+    return project ? openProjectInIde(project.directory, project.ide) : { message: '找不到该项目。' };
+  });
   handle('projects:remove', id => {
     const updated = projects.remove(id);
     for (const [token, session] of sessions) {
@@ -192,6 +202,7 @@ if (!app.requestSingleInstanceLock()) {
     const userData = app.getPath('userData');
     projects = new Projects(path.join(userData, 'projects.json'));
     shortcuts = new Shortcuts(path.join(userData, 'shortcuts.json'));
+    inputrc = createReadlineConfig(userData);
     registerIpc();
     createWindow();
   }).catch(error => {

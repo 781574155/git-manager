@@ -39,7 +39,7 @@
       <ul class="project-list" id="project-list"></ul>
       <p class="sidebar-empty" id="sidebar-empty" role="status" hidden>暂无项目</p>
       <footer class="sidebar-footer">
-        <button class="settings-button" id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings-dialog"><i class="settings-icon" aria-hidden="true">⚙︎</i>设置</button>
+        <button class="settings-button" id="open-settings" type="button" aria-label="设置" title="设置" aria-haspopup="dialog" aria-controls="settings-dialog"><i class="settings-icon" aria-hidden="true">⚙︎</i></button>
       </footer>
     </aside>
     <main class="workspace">
@@ -52,6 +52,15 @@
           </div>
           <div class="terminal-controls">
             <button class="reopen-button" id="reopen-terminal" type="button" hidden>重新打开</button>
+            <div class="terminal-ide" id="terminal-ide" hidden>
+              <button class="open-ide-button" id="open-project-ide" type="button" aria-label="在 IDE 中打开项目" title="在 IDE 中打开项目"><i class="open-ide-icon" aria-hidden="true"></i></button>
+              <select id="project-ide" aria-label="选择此项目使用的 IDE" title="选择此项目使用的 IDE">
+                <option value="">自动</option>
+                <option value="intellij">IntelliJ IDEA</option>
+                <option value="pycharm">PyCharm</option>
+                <option value="vscode">VS Code</option>
+              </select>
+            </div>
             <span class="terminal-status" id="terminal-status" role="status" data-phase="idle">未打开</span>
           </div>
         </header>

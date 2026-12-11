@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('workspace', {
   listProjects: () => ipcRenderer.invoke('projects:list'),
   addProject: () => ipcRenderer.invoke('projects:add'),
   selectProject: id => ipcRenderer.invoke('projects:select', id),
+  setProjectIde: (id, ide) => ipcRenderer.invoke('projects:set-ide', id, ide),
+  openProjectInIde: id => ipcRenderer.invoke('projects:open-in-ide', id),
   removeProject: id => ipcRenderer.invoke('projects:remove', id),
   startTerminal: (projectId, token, cols, rows) => ipcRenderer.invoke('terminal:start', projectId, token, cols, rows),
   openTerminalLink: url => ipcRenderer.invoke('terminal:open-link', url),

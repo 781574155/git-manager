@@ -27,7 +27,8 @@ class Projects {
       const lastOpenedAt = Number.isSafeInteger(item.lastOpenedAt) && item.lastOpenedAt > 0
         ? item.lastOpenedAt
         : Number(item.id === saved.activeId);
-      this.items.push({ id: item.id, directory: item.directory, lastOpenedAt });
+      const ide = typeof item.ide === 'string' ? item.ide : null;
+      this.items.push({ id: item.id, directory: item.directory, lastOpenedAt, ide });
     }
     this.activeId = ids.has(saved.activeId) ? saved.activeId : this.items[0]?.id ?? null;
   }
@@ -55,7 +56,7 @@ class Projects {
       const key = pathKey(resolved);
       let item = known.get(key);
       if (!item) {
-        item = { id: randomUUID(), directory: resolved, lastOpenedAt: 0 };
+        item = { id: randomUUID(), directory: resolved, lastOpenedAt: 0, ide: null };
         added.push(item);
         known.set(key, item);
       }
@@ -69,6 +70,12 @@ class Projects {
   select(id) {
     if (!this.get(id)) return this.snapshot();
     return this.open(this.items, id);
+  }
+
+  setIde(id, ide) {
+    const project = this.get(id);
+    if (!project || project.ide === ide) return this.snapshot();
+    return this.save(this.items.map(item => item.id === id ? { ...item, ide } : item), this.activeId);
   }
 
   remove(id) {

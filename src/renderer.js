@@ -10,6 +10,9 @@ const terminalBody = byId('terminal-body');
 const tabList = byId('terminal-tabs');
 const newTabButton = byId('new-terminal');
 const reopenButton = byId('reopen-terminal');
+const terminalIde = byId('terminal-ide');
+const openIde = byId('open-project-ide');
+const projectIde = byId('project-ide');
 const status = byId('terminal-status');
 const toast = byId('toast');
 const tabGroups = new Map();
@@ -21,6 +24,7 @@ let projectItems = [];
 let visibleSession;
 let nextToken = 0;
 let busy = false;
+let openingIde = false;
 let toastTimeout;
 
 const phaseLabels = {
@@ -38,9 +42,19 @@ function report(message) {
   toastTimeout = setTimeout(() => { toast.hidden = true; }, 6000);
 }
 
+function updateProjectTerminalIndicator(projectId, row = list.querySelector(`[data-project-id="${CSS.escape(projectId)}"]`)) {
+  if (!row) return;
+  const running = tabGroups.get(projectId)?.tabs.some(session => session.phase === 'running');
+  row.classList.toggle('has-running-terminal', Boolean(running));
+  const select = row.querySelector('.project-select');
+  if (running) select.setAttribute('aria-description', '有 Git Bash 终端在运行');
+  else select.removeAttribute('aria-description');
+}
+
 function createProjectRow(project, selected) {
   const row = document.createElement('li');
   row.className = selected ? 'project-row active' : 'project-row';
+  row.dataset.projectId = project.id;
 
   const select = document.createElement('button');
   select.className = 'project-select';
@@ -69,6 +83,7 @@ function createProjectRow(project, selected) {
   remove.textContent = '×';
   remove.addEventListener('click', () => updateProjects(() => api.removeProject(project.id)));
   row.append(select, remove);
+  updateProjectTerminalIndicator(project.id, row);
   return row;
 }
 
@@ -166,7 +181,7 @@ function showTerminal(session, focus = false) {
   if (focus && (phase === 'error' || (phase === 'idle' && activeId))) placeholderAction.focus();
 }
 
-function createTerminal(number) {
+function createTerminal(projectId, number) {
   const token = ++nextToken;
   const pane = document.createElement('div');
   pane.className = 'terminal-pane';
@@ -219,20 +234,34 @@ function createTerminal(number) {
   terminal.loadAddon(new WebLinksAddon.WebLinksAddon(openLink, linkHover));
   terminal.open(pane);
 
-  function copySelection() {
+  function copySelection(clearAfterCopy = false) {
     const text = terminal.getSelection();
     if (!text) return false;
-    navigator.clipboard.writeText(text).catch(() => report('无法访问剪贴板。'));
+    navigator.clipboard.writeText(text).then(() => {
+      if (clearAfterCopy && pane.isConnected && terminal.getSelection() === text) terminal.clearSelection();
+    }).catch(() => report('无法访问剪贴板。'));
     return true;
   }
 
+  function pasteClipboard() {
+    navigator.clipboard.readText().then(text => {
+      if (!text || !pane.isConnected) return;
+      terminal.clearSelection();
+      terminal.paste(text);
+    }).catch(() => report('无法读取剪贴板。'));
+  }
+
   pane.addEventListener('contextmenu', event => {
-    if (event.button !== 2 || !copySelection()) return;
+    if (event.button !== 2) return;
     event.preventDefault();
     event.stopPropagation();
+    if (!copySelection(true)) {
+      terminal.focus();
+      pasteClipboard();
+    }
   }, { capture: true });
 
-  const session = { number, pane, terminal, fit, phase: 'starting', token };
+  const session = { projectId, number, pane, terminal, fit, phase: 'starting', token };
   terminals.set(token, session);
   terminal.onData(value => api.sendInput(token, value));
   terminal.onResize(({ cols, rows }) => api.resizeTerminal(token, cols, rows));
@@ -245,7 +274,7 @@ function createTerminal(number) {
       if (key === 'c') {
         copySelection();
       } else {
-        navigator.clipboard.readText().then(value => terminal.paste(value)).catch(() => report('无法读取剪贴板。'));
+        pasteClipboard();
       }
     }
     return false;
@@ -264,12 +293,13 @@ function closeTab(group, session) {
   group.tabs.splice(index, 1);
   api.closeTerminal(session.token);
   disposeTerminal(session);
+  updateProjectTerminalIndicator(group.projectId);
   const next = group.active === session ? group.tabs[Math.min(index, group.tabs.length - 1)] : group.active;
   selectTab(group, next);
 }
 
 async function openTerminal(group, replace) {
-  const session = createTerminal(replace?.number ?? group.nextNumber++);
+  const session = createTerminal(group.projectId, replace?.number ?? group.nextNumber++);
   if (replace) {
     api.closeTerminal(replace.token);
     disposeTerminal(replace);
@@ -290,6 +320,7 @@ async function openTerminal(group, replace) {
   if (!terminals.has(session.token) || session.phase !== 'starting') return;
   session.phase = result.ok ? 'running' : 'error';
   session.message = result.message;
+  updateProjectTerminalIndicator(group.projectId);
   if (activeGroup()?.active === session) showTerminal(session);
 }
 
@@ -308,10 +339,12 @@ function renderProjectList() {
   empty.textContent = projectItems.length ? '没有匹配的项目' : '暂无项目';
 }
 
-function renderProjects(snapshot) {
+function renderProjects(snapshot, focusTerminal) {
   activeId = snapshot.activeId;
   projectItems = snapshot.items;
   const project = snapshot.items.find(item => item.id === activeId);
+  terminalIde.hidden = !project;
+  openIde.title = project ? `在 IDE 中打开 ${project.name}` : '在 IDE 中打开项目';
   const ids = new Set(snapshot.items.map(item => item.id));
   for (const [id, group] of tabGroups) {
     if (ids.has(id)) continue;
@@ -328,23 +361,30 @@ function renderProjects(snapshot) {
     void openTerminal(group);
   } else {
     renderTabs(group);
-    showTerminal(group?.active, true);
+    showTerminal(group?.active, focusTerminal);
   }
 }
 
-async function updateProjects(action) {
+async function updateProjects(action, focusTerminal = true) {
   if (busy) return;
   busy = true;
   addButton.disabled = true;
   placeholderAction.disabled = true;
+  openIde.disabled = true;
+  projectIde.disabled = true;
   try {
-    renderProjects(await action());
+    renderProjects(await action(), focusTerminal);
   } catch (error) {
     console.error(error);
     report('无法更新项目列表。请检查文件夹和用户数据目录是否可访问。');
   } finally {
+    const savedIde = projectItems.find(item => item.id === activeId)?.ide ?? '';
+    projectIde.value = savedIde;
+    if (projectIde.selectedIndex < 0) projectIde.value = '';
     addButton.disabled = false;
     placeholderAction.disabled = false;
+    openIde.disabled = openingIde;
+    projectIde.disabled = false;
     busy = false;
   }
 }
@@ -356,6 +396,24 @@ addButton.addEventListener('click', () => updateProjects(async () => {
 }));
 projectSearch.addEventListener('input', renderProjectList);
 projectSort.addEventListener('change', renderProjectList);
+projectIde.addEventListener('change', () => {
+  if (activeId) void updateProjects(() => api.setProjectIde(activeId, projectIde.value || null), false);
+});
+openIde.addEventListener('click', async () => {
+  if (!activeId || busy || openingIde) return;
+  openingIde = true;
+  openIde.disabled = true;
+  try {
+    const result = await api.openProjectInIde(activeId);
+    if (!result.ok) report(result.message);
+  } catch (error) {
+    console.error(error);
+    report('无法在 IDE 中打开项目。');
+  } finally {
+    openingIde = false;
+    openIde.disabled = busy;
+  }
+});
 newTabButton.addEventListener('click', () => { void openTerminal(activeGroup()); });
 placeholderAction.addEventListener('click', () => {
   const group = activeGroup();
@@ -374,6 +432,7 @@ api.onTerminalExit(({ token, exitCode }) => {
   if (!session) return;
   session.phase = 'exited';
   session.exitCode = exitCode;
+  updateProjectTerminalIndicator(session.projectId);
   if (activeGroup()?.active === session) showTerminal(session);
 });
 

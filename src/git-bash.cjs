@@ -1,5 +1,6 @@
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const pty = require('node-pty');
 
@@ -49,15 +50,34 @@ function findGitBash() {
   return undefined;
 }
 
-function openGitBash(bash, directory, cols, rows) {
+function createReadlineConfig(userData) {
+  const inputrc = path.join(userData, 'git-bash.inputrc');
+  const homeInputrc = path.join(process.env.HOME || os.homedir(), '.inputrc');
+  const original = process.env.INPUTRC || (fs.existsSync(homeInputrc) ? '~/.inputrc' : '/etc/inputrc');
+  // Readline's active region controls the paste highlight independently of bracketed paste.
+  const lines = [
+    `$include ${original.replaceAll('\\', '/')}`,
+    '$if Bash',
+    '$if version >= 8.2',
+    'set enable-active-region off',
+    '$endif',
+    '$endif',
+    '',
+  ];
+  fs.mkdirSync(userData, { recursive: true });
+  fs.writeFileSync(inputrc, lines.join('\n'), 'utf8');
+  return inputrc.replaceAll('\\', '/');
+}
+
+function openGitBash(bash, directory, cols, rows, inputrc) {
   return pty.spawn(bash, ['--login', '-i'], {
     cwd: directory,
     cols,
     rows,
     useConptyDll: true,
     name: 'xterm-256color',
-    env: { ...process.env, CHERE_INVOKING: '1', TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+    env: { ...process.env, CHERE_INVOKING: '1', TERM: 'xterm-256color', COLORTERM: 'truecolor', INPUTRC: inputrc },
   });
 }
 
-module.exports = { findGitBash, openGitBash };
+module.exports = { createReadlineConfig, findGitBash, openGitBash };
