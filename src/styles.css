@@ -260,9 +260,13 @@ button:disabled { cursor: wait; opacity: .65; }
 .new-tab-button:disabled { cursor: default; opacity: .36; }
 .terminal-controls { flex: none; display: flex; align-items: center; gap: 13px; padding: 0 15px; }
 .terminal-ide, .project-tool-button { height: 27px; border: 1px solid #474a61; border-radius: 6px; color: #ddd6ff; background: transparent; }
-.terminal-ide { padding: 0 5px; background: #1e2031; font: 12px "Segoe UI", "Microsoft YaHei UI", sans-serif; cursor: pointer; color-scheme: dark; }
+.terminal-ide { display: flex; margin: 0; padding: 0; font: 12px "Segoe UI", "Microsoft YaHei UI", sans-serif; color-scheme: dark; }
+.terminal-ide button { padding: 0 9px; border: 0; border-radius: 5px 0 0 5px; background: transparent; white-space: nowrap; }
+.terminal-ide select { width: 26px; padding: 0 3px; border: 0; border-left: 1px solid #474a61; border-radius: 0 5px 5px 0; color: inherit; background: #1e2031; font: inherit; cursor: pointer; }
+.terminal-ide:disabled { opacity: .65; }
+.terminal-ide select:disabled { cursor: wait; }
 .project-tool-button { display: grid; place-items: center; width: 31px; padding: 0; }
-.terminal-ide:hover:enabled, .project-tool-button:hover:enabled { background: #34334d; }
+.terminal-ide :is(button, select):hover:enabled, .project-tool-button:hover:enabled { background: #34334d; }
 .reopen-button { padding: 3px 8px; border: 1px solid #474a61; border-radius: 5px; background: transparent; font-size: 12px; color: #ddd6ff; white-space: nowrap; }
 .reopen-button:hover { background: #34334d; }
 

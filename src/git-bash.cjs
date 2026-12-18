@@ -75,6 +75,19 @@ async function getOriginUrl(directory) {
   }
 }
 
+async function getCurrentBranch(directory) {
+  const git = findGitExecutable();
+  if (!git) return null;
+  try {
+    const { stdout } = await runGit(git, ['-C', directory, 'branch', '--show-current'], {
+      windowsHide: true, timeout: 4000, encoding: 'utf8',
+    });
+    return stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
 async function getChangedFileCount(directory) {
   const git = findGitExecutable();
   if (!git) return null;
@@ -127,4 +140,4 @@ function openGitBash(bash, directory, cols, rows, inputrc) {
   });
 }
 
-module.exports = { createReadlineConfig, findGitBash, getChangedFileCount, getOriginUrl, openGitBash };
+module.exports = { createReadlineConfig, findGitBash, getChangedFileCount, getCurrentBranch, getOriginUrl, openGitBash };

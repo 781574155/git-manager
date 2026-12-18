@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('workspace', {
   addProject: () => ipcRenderer.invoke('projects:add'),
   selectProject: id => ipcRenderer.invoke('projects:select', id),
   getProjectOrigin: id => ipcRenderer.invoke('projects:origin', id),
+  getCurrentBranch: id => ipcRenderer.invoke('projects:current-branch', id),
   getChangedFileCount: id => ipcRenderer.invoke('projects:changed-file-count', id),
   openProjectFolder: id => ipcRenderer.invoke('projects:open-folder', id),
   openProjectInIde: (id, ide) => ipcRenderer.invoke('projects:open-in-ide', id, ide),

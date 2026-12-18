@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Projects } = require('./projects.cjs');
 const { Shortcuts } = require('./shortcuts.cjs');
-const { createReadlineConfig, findGitBash, getChangedFileCount, getOriginUrl, openGitBash } = require('./git-bash.cjs');
+const { createReadlineConfig, findGitBash, getChangedFileCount, getCurrentBranch, getOriginUrl, openGitBash } = require('./git-bash.cjs');
 const { openProjectInIde } = require('./ide.cjs');
 
 let window;
@@ -111,6 +111,10 @@ function registerIpc() {
   handle('projects:origin', id => {
     const project = projects.get(id);
     return project ? getOriginUrl(project.directory) : null;
+  });
+  handle('projects:current-branch', id => {
+    const project = projects.get(id);
+    return project ? getCurrentBranch(project.directory) : null;
   });
   handle('projects:changed-file-count', id => {
     const project = projects.get(id);

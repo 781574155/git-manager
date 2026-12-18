@@ -64,6 +64,11 @@ function findIde(editor) {
 }
 
 async function openProjectInIde(directory, choice) {
+  if (choice === 'auto') {
+    if (/intellij/i.test(directory)) choice = 'intellij';
+    else if (/pycharm/i.test(directory)) choice = 'pycharm';
+    else choice = 'vscode';
+  }
   if (typeof choice !== 'string' || !Object.hasOwn(editors, choice)) return { message: '请选择有效的 IDE。' };
   try {
     if (!fs.statSync(directory).isDirectory()) return { message: '项目文件夹已不可用。' };

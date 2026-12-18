@@ -54,12 +54,15 @@
           </div>
           <div class="terminal-controls">
             <button class="reopen-button" id="reopen-terminal" type="button" hidden>重新打开</button>
-            <select class="terminal-ide" id="project-ide" aria-label="用 IDE 打开当前项目" hidden>
-              <option value="" selected disabled hidden>用 IDE 打开</option>
-              <option value="intellij">IntelliJ IDEA</option>
-              <option value="pycharm">PyCharm</option>
-              <option value="vscode">VS Code</option>
-            </select>
+            <fieldset class="terminal-ide" id="ide-controls" aria-label="用 IDE 打开当前项目" hidden>
+              <button id="open-project-ide" type="button" title="根据项目路径自动选择 IDE 打开">用 IDE 打开</button>
+              <select id="project-ide" aria-label="选择 IDE 打开当前项目" title="选择 IDE 打开当前项目">
+                <option value="" selected disabled hidden></option>
+                <option value="intellij">IntelliJ IDEA</option>
+                <option value="pycharm">PyCharm</option>
+                <option value="vscode">VS Code</option>
+              </select>
+            </fieldset>
             <button class="project-tool-button" id="open-project-folder" type="button" aria-label="在文件资源管理器中打开项目" hidden>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
                 <path d="M2 18V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z M2 10h20"/>
@@ -92,6 +95,11 @@
                   <dd>
                     <span id="project-origin" aria-live="polite"></span>
                     <button type="button" class="copy-info" id="copy-origin" data-copy="project-origin" title="复制 origin 地址" aria-label="复制 origin 地址" disabled></button>
+                  </dd>
+                  <dt>当前分支</dt>
+                  <dd>
+                    <span id="project-branch" aria-live="polite"></span>
+                    <button type="button" class="copy-info" id="copy-branch" data-copy="project-branch" title="复制分支名称" aria-label="复制分支名称" disabled></button>
                   </dd>
                   <dt>未提交的文件</dt>
                   <dd id="project-change-count" aria-live="polite"></dd>

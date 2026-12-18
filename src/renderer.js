@@ -12,6 +12,7 @@ const terminalBody = byId('terminal-body');
 const tabList = byId('terminal-tabs');
 const newTabButton = byId('new-terminal');
 const reopenButton = byId('reopen-terminal');
+const ideControls = byId('ide-controls');
 const projectIde = byId('project-ide');
 const openFolder = byId('open-project-folder');
 const openInfo = byId('open-project-info');
@@ -19,6 +20,8 @@ const infoTool = byId('project-info-tool');
 const projectInfo = byId('project-info');
 const projectOrigin = byId('project-origin');
 const copyOrigin = byId('copy-origin');
+const projectBranch = byId('project-branch');
+const copyBranch = byId('copy-branch');
 const changeCount = byId('project-change-count');
 const copyStatus = byId('project-copy-status');
 const toast = byId('toast');
@@ -424,8 +427,7 @@ function renderProjects(snapshot) {
   projectItems = snapshot.items;
   const project = snapshot.items.find(item => item.id === activeId);
   updateTitle(project);
-  projectIde.hidden = !project;
-  projectIde.title = project ? `用 IDE 打开 ${project.name}` : '';
+  ideControls.hidden = !project;
   openFolder.hidden = !project;
   infoTool.hidden = !project;
   openFolder.title = project ? `在文件资源管理器中打开 ${project.directory}` : '';
@@ -454,7 +456,7 @@ async function updateProjects(action) {
   busy = true;
   addButton.disabled = true;
   placeholderAction.disabled = true;
-  projectIde.disabled = true;
+  ideControls.disabled = true;
   openFolder.disabled = true;
   hideProjectInfo();
   openInfo.disabled = true;
@@ -466,7 +468,7 @@ async function updateProjects(action) {
   } finally {
     addButton.disabled = false;
     placeholderAction.disabled = false;
-    projectIde.disabled = openingIde;
+    ideControls.disabled = openingIde;
     openFolder.disabled = false;
     openInfo.disabled = false;
     busy = false;
@@ -480,12 +482,10 @@ addButton.addEventListener('click', () => updateProjects(async () => {
 }));
 projectSearch.addEventListener('input', renderProjectList);
 projectSort.addEventListener('change', renderProjectList);
-projectIde.addEventListener('change', async () => {
-  const ide = projectIde.value;
-  projectIde.value = '';
+async function openProjectInIde(ide) {
   if (!ide || !activeId || busy || openingIde) return;
   openingIde = true;
-  projectIde.disabled = true;
+  ideControls.disabled = true;
   try {
     const result = await api.openProjectInIde(activeId, ide);
     if (!result.ok) report(result.message);
@@ -494,8 +494,14 @@ projectIde.addEventListener('change', async () => {
     report('无法在 IDE 中打开项目。');
   } finally {
     openingIde = false;
-    projectIde.disabled = busy;
+    ideControls.disabled = busy;
   }
+}
+byId('open-project-ide').addEventListener('click', () => openProjectInIde('auto'));
+projectIde.addEventListener('change', () => {
+  const ide = projectIde.value;
+  projectIde.value = '';
+  void openProjectInIde(ide);
 });
 openFolder.addEventListener('click', async () => {
   if (!activeId || busy) return;
@@ -515,8 +521,10 @@ function showProjectInfo() {
   byId('project-info-name').textContent = project.name;
   byId('project-info-directory').textContent = project.directory;
   projectOrigin.textContent = '读取中…';
+  projectBranch.textContent = '读取中…';
   changeCount.textContent = '统计中…';
   copyOrigin.disabled = true;
+  copyBranch.disabled = true;
   copyStatus.textContent = '';
   projectInfo.hidden = false;
   openInfo.setAttribute('aria-expanded', 'true');
@@ -524,6 +532,11 @@ function showProjectInfo() {
     if (request !== infoRequest) return;
     projectOrigin.textContent = origin === null ? '无法读取仓库信息' : origin || '未配置 origin';
     copyOrigin.disabled = !origin;
+  });
+  api.getCurrentBranch(project.id).catch(() => null).then(branch => {
+    if (request !== infoRequest) return;
+    projectBranch.textContent = branch === null ? '无法读取分支' : branch || 'HEAD 已分离';
+    copyBranch.disabled = !branch;
   });
   api.getChangedFileCount(project.id).catch(() => null).then(count => {
     if (request !== infoRequest) return;
