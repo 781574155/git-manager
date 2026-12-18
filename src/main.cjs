@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Projects } = require('./projects.cjs');
 const { Shortcuts } = require('./shortcuts.cjs');
-const { createReadlineConfig, findGitBash, openGitBash } = require('./git-bash.cjs');
-const { isIdeChoice, openProjectInIde } = require('./ide.cjs');
+const { createReadlineConfig, findGitBash, getChangedFileCount, getOriginUrl, openGitBash } = require('./git-bash.cjs');
+const { openProjectInIde } = require('./ide.cjs');
 
 let window;
 let projects;
@@ -88,6 +88,8 @@ function startTerminal(projectId, token, cols, rows) {
 }
 
 function registerIpc() {
+  handle('app:version', () => app.getVersion());
+
   handle('shortcuts:list', () => shortcuts.items);
   handle('shortcuts:save', (id, value) => shortcuts.save(id, value));
   handle('shortcuts:remove', id => shortcuts.remove(id));
@@ -106,13 +108,24 @@ function registerIpc() {
     return projects.snapshot();
   });
   handle('projects:select', id => projects.select(id));
-  handle('projects:set-ide', (id, ide) => {
-    if (!isIdeChoice(ide)) throw new Error('Invalid IDE preference');
-    return projects.setIde(id, ide);
-  });
-  handle('projects:open-in-ide', id => {
+  handle('projects:origin', id => {
     const project = projects.get(id);
-    return project ? openProjectInIde(project.directory, project.ide) : { message: '找不到该项目。' };
+    return project ? getOriginUrl(project.directory) : null;
+  });
+  handle('projects:changed-file-count', id => {
+    const project = projects.get(id);
+    return project ? getChangedFileCount(project.directory) : null;
+  });
+  handle('projects:open-folder', async id => {
+    const project = projects.get(id);
+    if (!project) return false;
+    const stats = await fs.promises.stat(project.directory);
+    if (!stats.isDirectory()) return false;
+    return (await shell.openPath(project.directory)) === '';
+  });
+  handle('projects:open-in-ide', (id, ide) => {
+    const project = projects.get(id);
+    return project ? openProjectInIde(project.directory, ide) : { message: '找不到该项目。' };
   });
   handle('projects:remove', id => {
     const updated = projects.remove(id);

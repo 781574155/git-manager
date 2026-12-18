@@ -1,12 +1,15 @@
 const { randomUUID } = require('node:crypto');
 const { readJson, writeJson } = require('./storage.cjs');
 
+const colors = new Set(['default', 'red', 'orange', 'green', 'blue', 'purple']);
+
 function commandFields(value) {
   const name = typeof value?.name === 'string' ? value.name.trim() : '';
   const command = typeof value?.command === 'string' ? value.command : '';
   if (!name || name.length > 48 || !command.trim() || command.length > 4096 ||
       /[\x00-\x1f\x7f]/.test(command)) return undefined;
-  return { name, command, runImmediately: value.runImmediately === true };
+  const color = colors.has(value.color) ? value.color : 'default';
+  return { name, command, color, runImmediately: value.runImmediately === true };
 }
 
 class Shortcuts {

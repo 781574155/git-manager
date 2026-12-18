@@ -1,8 +1,10 @@
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
+const { promisify } = require('node:util');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const pty = require('node-pty');
+const runGit = promisify(execFile);
 
 function findGitBash() {
   const roots = new Set();
@@ -50,6 +52,51 @@ function findGitBash() {
   return undefined;
 }
 
+function findGitExecutable() {
+  const bash = findGitBash();
+  return bash && path.join(path.dirname(bash), 'git.exe');
+}
+
+async function getOriginUrl(directory) {
+  const git = findGitExecutable();
+  if (!git) return null;
+  try {
+    const { stdout } = await runGit(git, ['-C', directory, 'remote', 'get-url', 'origin'], {
+      windowsHide: true, timeout: 4000, encoding: 'utf8',
+    });
+    const origin = stdout.trim().split(/[\r\n]/, 1)[0];
+    // Do not expose credentials or signed URL parameters in the project dialog.
+    if (!/^[a-z][\w+.-]*:\/\//i.test(origin)) return origin;
+    const url = origin.replace(/[?#].*$/, '');
+    if (/^ssh:\/\/git@/i.test(url)) return url;
+    return url.replace(/^([a-z][\w+.-]*:\/\/)[^/]*@/i, '$1');
+  } catch (error) {
+    return error.code === 2 ? '' : null;
+  }
+}
+
+async function getChangedFileCount(directory) {
+  const git = findGitExecutable();
+  if (!git) return null;
+  try {
+    const { stdout } = await runGit(git, [
+      '--no-optional-locks', '-C', directory, 'status', '--porcelain=v1', '-z', '--untracked-files=all',
+    ], { windowsHide: true, timeout: 15000, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+    const records = stdout.split('\0');
+    const paths = new Set();
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+      if (!record) continue;
+      paths.add(record.slice(3));
+      // With -z, a rename or copy has an extra source path after its destination.
+      if (/[RC]/.test(record.slice(0, 2))) i++;
+    }
+    return paths.size;
+  } catch {
+    return null;
+  }
+}
+
 function createReadlineConfig(userData) {
   const inputrc = path.join(userData, 'git-bash.inputrc');
   const homeInputrc = path.join(process.env.HOME || os.homedir(), '.inputrc');
@@ -80,4 +127,4 @@ function openGitBash(bash, directory, cols, rows, inputrc) {
   });
 }
 
-module.exports = { createReadlineConfig, findGitBash, openGitBash };
+module.exports = { createReadlineConfig, findGitBash, getChangedFileCount, getOriginUrl, openGitBash };

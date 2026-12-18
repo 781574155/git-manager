@@ -63,22 +63,15 @@ function findIde(editor) {
   }
 }
 
-function isIdeChoice(ide) {
-  return ide === null || (typeof ide === 'string' && Object.hasOwn(editors, ide));
-}
-
 async function openProjectInIde(directory, choice) {
+  if (typeof choice !== 'string' || !Object.hasOwn(editors, choice)) return { message: '请选择有效的 IDE。' };
   try {
     if (!fs.statSync(directory).isDirectory()) return { message: '项目文件夹已不可用。' };
   } catch {
     return { message: '无法访问项目文件夹。' };
   }
 
-  let editor;
-  if (choice && isIdeChoice(choice)) editor = editors[choice];
-  else if (/intellij/i.test(directory)) editor = intellij;
-  else if (/pycharm/i.test(directory)) editor = pycharm;
-  else editor = vscode;
+  const editor = editors[choice];
   const executable = findIde(editor);
   if (!executable) return { message: `未找到 ${editor.name}。请确认已安装，或将其启动程序目录加入 PATH。` };
 
@@ -98,4 +91,4 @@ async function openProjectInIde(directory, choice) {
   }
 }
 
-module.exports = { isIdeChoice, openProjectInIde };
+module.exports = { openProjectInIde };

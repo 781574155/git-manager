@@ -11,15 +11,16 @@
   <script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
   <script defer src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
   <script defer src="./shortcuts-ui.js"></script>
+  <script defer src="./terminal-search.js"></script>
   <script defer src="./renderer.js"></script>
 </head>
 <body>
   <header class="titlebar">
     <span class="brand-mark" aria-hidden="true"><i class="terminal-icon"></i></span>
-    <span>Git Manager</span>
+    <span id="app-title">Git Manager</span>
   </header>
   <div class="layout">
-    <aside class="sidebar" aria-labelledby="projects-title">
+    <aside class="sidebar" id="sidebar" aria-labelledby="projects-title">
       <div class="sidebar-header">
         <h2 id="projects-title">项目</h2>
         <button class="add-button" id="add-project" type="button" aria-label="添加项目" title="添加项目"><i class="plus-icon" aria-hidden="true"></i></button>
@@ -41,9 +42,10 @@
       <footer class="sidebar-footer">
         <button class="settings-button" id="open-settings" type="button" aria-label="设置" title="设置" aria-haspopup="dialog" aria-controls="settings-dialog"><i class="settings-icon" aria-hidden="true">⚙︎</i></button>
       </footer>
+      <div id="sidebar-resizer" role="separator" tabindex="0" aria-label="项目列表宽度" aria-controls="sidebar" aria-orientation="vertical" title="拖动或使用左右方向键调整项目列表宽度"></div>
     </aside>
     <main class="workspace">
-      <section class="terminal-card" aria-label="Git Bash">
+      <section class="terminal-card" aria-label="Git Bash" aria-keyshortcuts="Control+F">
         <header class="terminal-header">
           <div class="terminal-navigation">
             <h1 class="terminal-title" id="terminal-title"><i class="terminal-icon" aria-hidden="true"></i>Git Bash</h1>
@@ -52,19 +54,60 @@
           </div>
           <div class="terminal-controls">
             <button class="reopen-button" id="reopen-terminal" type="button" hidden>重新打开</button>
-            <div class="terminal-ide" id="terminal-ide" hidden>
-              <button class="open-ide-button" id="open-project-ide" type="button" aria-label="在 IDE 中打开项目" title="在 IDE 中打开项目"><i class="open-ide-icon" aria-hidden="true"></i></button>
-              <select id="project-ide" aria-label="选择此项目使用的 IDE" title="选择此项目使用的 IDE">
-                <option value="">自动</option>
-                <option value="intellij">IntelliJ IDEA</option>
-                <option value="pycharm">PyCharm</option>
-                <option value="vscode">VS Code</option>
-              </select>
+            <select class="terminal-ide" id="project-ide" aria-label="用 IDE 打开当前项目" hidden>
+              <option value="" selected disabled hidden>用 IDE 打开</option>
+              <option value="intellij">IntelliJ IDEA</option>
+              <option value="pycharm">PyCharm</option>
+              <option value="vscode">VS Code</option>
+            </select>
+            <button class="project-tool-button" id="open-project-folder" type="button" aria-label="在文件资源管理器中打开项目" hidden>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 18V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z M2 10h20"/>
+              </svg>
+            </button>
+            <div id="project-info-tool" hidden>
+              <button class="project-tool-button" id="open-project-info" type="button" aria-label="查看项目信息" aria-expanded="false" aria-controls="project-info">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5"/>
+                  <path d="M12 11v5M12 7.5v.1"/>
+                </svg>
+              </button>
+              <section id="project-info" aria-labelledby="project-info-title" hidden>
+                <header class="dialog-header">
+                  <h2 id="project-info-title">项目信息</h2>
+                  <span id="project-copy-status" role="status"></span>
+                </header>
+                <dl>
+                  <dt>项目名称</dt>
+                  <dd>
+                    <span id="project-info-name"></span>
+                    <button type="button" class="copy-info" data-copy="project-info-name" title="复制项目名称" aria-label="复制项目名称"></button>
+                  </dd>
+                  <dt>本地路径</dt>
+                  <dd>
+                    <span id="project-info-directory"></span>
+                    <button type="button" class="copy-info" data-copy="project-info-directory" title="复制本地路径" aria-label="复制本地路径"></button>
+                  </dd>
+                  <dt>远程地址 (origin)</dt>
+                  <dd>
+                    <span id="project-origin" aria-live="polite"></span>
+                    <button type="button" class="copy-info" id="copy-origin" data-copy="project-origin" title="复制 origin 地址" aria-label="复制 origin 地址" disabled></button>
+                  </dd>
+                  <dt>未提交的文件</dt>
+                  <dd id="project-change-count" aria-live="polite"></dd>
+                </dl>
+              </section>
             </div>
-            <span class="terminal-status" id="terminal-status" role="status" data-phase="idle">未打开</span>
           </div>
         </header>
         <div class="terminal-body" id="terminal-body">
+          <div class="terminal-search" id="terminal-search" role="search" aria-label="Git Bash 输出" hidden>
+            <input id="terminal-search-query" type="text" placeholder="搜索 Git Bash 输出" aria-label="搜索 Git Bash 输出" autocomplete="off" spellcheck="false">
+            <span class="terminal-search-count" id="terminal-search-count" role="status"></span>
+            <button class="terminal-search-button" id="previous-terminal-match" type="button" aria-label="上一个匹配" title="上一个匹配（Shift+Enter）" disabled>↑</button>
+            <button class="terminal-search-button" id="next-terminal-match" type="button" aria-label="下一个匹配" title="下一个匹配（Enter）" disabled>↓</button>
+            <button class="terminal-search-button" id="close-terminal-search" type="button" aria-label="关闭终端搜索" title="关闭终端搜索（Esc）">×</button>
+          </div>
           <div class="terminal-placeholder" id="terminal-placeholder">
             <span class="terminal-illustration" aria-hidden="true"><i class="terminal-icon"></i></span>
             <h2 id="placeholder-title">打开项目终端</h2>
@@ -80,7 +123,7 @@
     </main>
   </div>
   <dialog class="settings-dialog" id="settings-dialog" aria-labelledby="settings-title">
-    <header class="settings-dialog-header">
+    <header class="dialog-header">
       <h2 id="settings-title">设置</h2>
       <button class="dialog-close" id="close-settings" type="button" aria-label="关闭设置" title="关闭">×</button>
     </header>
@@ -104,7 +147,19 @@
           <input id="shortcut-name" placeholder="例如 Git 状态" maxlength="48" required>
           <label for="shortcut-command">Bash 命令</label>
           <input id="shortcut-command" placeholder="例如 git status" maxlength="4096" required spellcheck="false" autocomplete="off">
-          <label class="shortcut-checkbox"><input id="shortcut-auto-run" type="checkbox">点击后立即执行</label>
+          <div class="shortcut-form-options">
+            <label class="shortcut-color-field" for="shortcut-color">颜色
+              <select class="shortcut-color-control" id="shortcut-color" data-shortcut-color="default">
+                <option value="default">默认</option>
+                <option value="red">红色</option>
+                <option value="orange">橙色</option>
+                <option value="green">绿色</option>
+                <option value="blue">蓝色</option>
+                <option value="purple">紫色</option>
+              </select>
+            </label>
+            <label class="shortcut-checkbox"><input id="shortcut-auto-run" type="checkbox">点击后立即执行</label>
+          </div>
           <div class="shortcut-form-actions">
             <button class="secondary-button" id="cancel-shortcut-edit" type="button">取消</button>
             <button class="primary-button" id="save-shortcut" type="submit">添加</button>

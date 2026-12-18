@@ -1,6 +1,6 @@
 {
   "name": "git-manager",
-  "version": "1.2.11",
+  "version": "1.2.25",
   "private": true,
   "description": "A Windows workspace for Git Bash projects",
   "author": "Git Manager",

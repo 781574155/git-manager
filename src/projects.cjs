@@ -72,12 +72,6 @@ class Projects {
     return this.open(this.items, id);
   }
 
-  setIde(id, ide) {
-    const project = this.get(id);
-    if (!project || project.ide === ide) return this.snapshot();
-    return this.save(this.items.map(item => item.id === id ? { ...item, ide } : item), this.activeId);
-  }
-
   remove(id) {
     if (!this.get(id)) return this.snapshot();
     const items = this.items.filter(item => item.id !== id);

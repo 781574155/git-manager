@@ -12,6 +12,7 @@ function setupShortcuts(api, sendShortcut, report) {
   const title = document.getElementById('shortcut-form-title');
   const name = document.getElementById('shortcut-name');
   const command = document.getElementById('shortcut-command');
+  const color = document.getElementById('shortcut-color');
   const runImmediately = document.getElementById('shortcut-auto-run');
   const errorMessage = document.getElementById('shortcut-error');
   const cancel = document.getElementById('cancel-shortcut-edit');
@@ -38,6 +39,8 @@ function setupShortcuts(api, sendShortcut, report) {
     title.textContent = shortcut ? '编辑指令' : '添加指令';
     name.value = shortcut?.name ?? '';
     command.value = shortcut?.command ?? '';
+    color.value = shortcut?.color ?? 'default';
+    color.dataset.shortcutColor = color.value;
     runImmediately.checked = shortcut?.runImmediately ?? false;
     save.textContent = shortcut ? '保存' : '添加';
     errorMessage.hidden = true;
@@ -126,6 +129,7 @@ function setupShortcuts(api, sendShortcut, report) {
       button.className = 'shortcut-button';
       button.type = 'button';
       button.textContent = shortcut.name;
+      button.dataset.shortcutColor = shortcut.color;
       button.dataset.hint = `${shortcut.runImmediately ? '立即执行' : '填入终端'} · ${shortcut.command}`;
       item.append(button);
       bindShortcutDrag(button, item);
@@ -146,6 +150,7 @@ function setupShortcuts(api, sendShortcut, report) {
       const info = document.createElement('div');
       const label = document.createElement('strong');
       label.textContent = shortcut.name;
+      label.dataset.shortcutColor = shortcut.color;
       const value = document.createElement('code');
       value.textContent = shortcut.command;
       value.title = shortcut.command;
@@ -248,13 +253,14 @@ function setupShortcuts(api, sendShortcut, report) {
   menu.addEventListener('click', () => { if (!saving && !form.hidden) showList(); });
   add.addEventListener('click', () => showForm());
   cancel.addEventListener('click', () => { showList(); add.focus(); });
+  color.addEventListener('change', () => { color.dataset.shortcutColor = color.value; });
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (!name.value.trim() || !command.value.trim() || /[\x00-\x1f\x7f]/.test(command.value)) {
       showError('请输入名称和一行 Bash 命令。');
       return;
     }
-    const fields = { name: name.value, command: command.value, runImmediately: runImmediately.checked };
+    const fields = { name: name.value, command: command.value, color: color.value, runImmediately: runImmediately.checked };
     void update(() => api.saveShortcut(editingId, fields), { returnToList: true });
   });
 

@@ -1,5 +1,7 @@
 const api = window.workspace;
 const byId = id => document.getElementById(id);
+const appTitle = byId('app-title');
+const appName = appTitle.textContent;
 const list = byId('project-list');
 const addButton = byId('add-project');
 const projectSearch = byId('project-search');
@@ -10,16 +12,26 @@ const terminalBody = byId('terminal-body');
 const tabList = byId('terminal-tabs');
 const newTabButton = byId('new-terminal');
 const reopenButton = byId('reopen-terminal');
-const terminalIde = byId('terminal-ide');
-const openIde = byId('open-project-ide');
 const projectIde = byId('project-ide');
-const status = byId('terminal-status');
+const openFolder = byId('open-project-folder');
+const openInfo = byId('open-project-info');
+const infoTool = byId('project-info-tool');
+const projectInfo = byId('project-info');
+const projectOrigin = byId('project-origin');
+const copyOrigin = byId('copy-origin');
+const changeCount = byId('project-change-count');
+const copyStatus = byId('project-copy-status');
 const toast = byId('toast');
 const tabGroups = new Map();
 const terminals = new Map();
 const projectCollator = new Intl.Collator('zh-CN', { sensitivity: 'base', numeric: true });
+const terminalSearch = setupTerminalSearch(byId);
 
+let versionedTitle = appName;
 let activeId = null;
+let infoRequest = 0;
+let hideInfoTimeout;
+let copyStatusTimeout;
 let projectItems = [];
 let visibleSession;
 let nextToken = 0;
@@ -27,19 +39,77 @@ let busy = false;
 let openingIde = false;
 let toastTimeout;
 
-const phaseLabels = {
-  idle: '未打开',
-  starting: '启动中',
-  running: '运行中',
-  exited: '已退出',
-  error: '启动失败',
-};
-
 function report(message) {
   clearTimeout(toastTimeout);
   toast.textContent = message;
   toast.hidden = false;
   toastTimeout = setTimeout(() => { toast.hidden = true; }, 6000);
+}
+
+function setupSidebarResize() {
+  const sidebar = byId('sidebar');
+  const handle = byId('sidebar-resizer');
+  const minWidth = 180;
+  const maxWidth = () => Math.max(minWidth, window.innerWidth - 480);
+  let preferredWidth;
+  let dragOffset;
+
+  function applyWidth() {
+    if (preferredWidth !== undefined) {
+      const width = Math.min(preferredWidth, maxWidth());
+      document.documentElement.style.setProperty('--sidebar-width', `${width}px`);
+    }
+    handle.setAttribute('aria-valuemax', maxWidth());
+    handle.setAttribute('aria-valuenow', sidebar.offsetWidth);
+  }
+
+  function resize(width) {
+    preferredWidth = Math.max(minWidth, Math.min(Math.round(width), maxWidth()));
+    applyWidth();
+  }
+
+  function saveWidth() {
+    try {
+      localStorage.setItem('sidebarWidth', String(preferredWidth));
+    } catch {
+      report('无法保存项目列表宽度。');
+    }
+  }
+
+  try {
+    const saved = Number(localStorage.getItem('sidebarWidth'));
+    if (Number.isSafeInteger(saved) && saved >= minWidth) preferredWidth = saved;
+  } catch (error) {
+    console.error('Could not read sidebar width', error);
+  }
+  handle.setAttribute('aria-valuemin', minWidth);
+  applyWidth();
+  window.addEventListener('resize', applyWidth);
+
+  handle.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    dragOffset = event.clientX - sidebar.offsetWidth;
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener('pointermove', event => {
+    if (handle.hasPointerCapture(event.pointerId)) resize(event.clientX - dragOffset);
+  });
+  handle.addEventListener('lostpointercapture', () => {
+    if (preferredWidth !== undefined) saveWidth();
+  });
+  handle.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    resize(sidebar.offsetWidth + (event.key === 'ArrowLeft' ? -10 : 10));
+    saveWidth();
+  });
+}
+
+function updateTitle(project) {
+  const title = project ? `${versionedTitle} — ${project.name}` : versionedTitle;
+  appTitle.textContent = title;
+  document.title = title;
 }
 
 function updateProjectTerminalIndicator(projectId, row = list.querySelector(`[data-project-id="${CSS.escape(projectId)}"]`)) {
@@ -55,32 +125,29 @@ function createProjectRow(project, selected) {
   const row = document.createElement('li');
   row.className = selected ? 'project-row active' : 'project-row';
   row.dataset.projectId = project.id;
+  row.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    navigator.clipboard.writeText(project.name).catch(() => report('无法复制项目名称，请检查剪贴板权限。'));
+  });
 
   const select = document.createElement('button');
   select.className = 'project-select';
   select.type = 'button';
-  select.title = project.directory;
+  select.title = project.name;
   if (selected) select.setAttribute('aria-current', 'true');
   select.addEventListener('click', () => updateProjects(() => api.selectProject(project.id)));
 
-  const folder = document.createElement('i');
-  folder.className = 'folder-icon';
-  folder.setAttribute('aria-hidden', 'true');
-  const label = document.createElement('span');
-  label.className = 'project-label';
-  const name = document.createElement('strong');
-  name.textContent = project.name;
-  const directory = document.createElement('small');
-  directory.textContent = project.directory;
-  label.append(name, directory);
-  select.append(folder, label);
+  select.textContent = project.name;
 
   const remove = document.createElement('button');
   remove.className = 'remove-button';
   remove.type = 'button';
   remove.title = '移除项目';
   remove.setAttribute('aria-label', `移除 ${project.name}`);
-  remove.textContent = '×';
+  const trash = document.createElement('i');
+  trash.className = 'trash-icon';
+  trash.setAttribute('aria-hidden', 'true');
+  remove.append(trash);
   remove.addEventListener('click', () => updateProjects(() => api.removeProject(project.id)));
   row.append(select, remove);
   updateProjectTerminalIndicator(project.id, row);
@@ -156,11 +223,9 @@ function showTerminal(session, focus = false) {
   if (visibleSession && visibleSession !== session) visibleSession.pane.hidden = true;
   visibleSession = session;
   const phase = session?.phase ?? 'idle';
-  status.dataset.phase = phase;
-  status.textContent = phaseLabels[phase];
-  status.title = phase === 'exited' ? `退出代码 ${session.exitCode}` : '';
   shortcutControls.setTerminalAvailable(phase === 'running');
   reopenButton.hidden = phase !== 'exited';
+  reopenButton.title = phase === 'exited' ? `退出代码 ${session.exitCode}` : '';
   placeholder.hidden = phase !== 'idle' && phase !== 'error';
 
   if (phase === 'error') {
@@ -178,6 +243,7 @@ function showTerminal(session, focus = false) {
     if (!session.pane.hidden) session.fit.fit();
     if (focus && !session.pane.hidden) session.terminal.focus();
   }
+  terminalSearch.setTerminal(session && !session.pane.hidden ? session.terminal : undefined);
   if (focus && (phase === 'error' || (phase === 'idle' && activeId))) placeholderAction.focus();
 }
 
@@ -205,12 +271,15 @@ function createTerminal(projectId, number) {
     cursorStyle: 'bar',
     cursorBlink: true,
     scrollback: 5000,
+    // xterm uses the overview ruler width for the vertical scrollbar and terminal fit.
+    overviewRuler: { width: 6 },
     linkHandler: { activate: openLink, ...linkHover },
     theme: {
       background: '#151725',
       foreground: '#e7e8f4',
       cursor: '#c5b1ff',
       selectionBackground: '#564775',
+      overviewRulerBorder: '#00000000',
       black: '#23263a',
       red: '#f28ba8',
       green: '#8bdba5',
@@ -324,10 +393,21 @@ async function openTerminal(group, replace) {
   if (activeGroup()?.active === session) showTerminal(session);
 }
 
+function matchesProjectQuery(text, query) {
+  const candidate = text.toLowerCase();
+  let offset = 0;
+  for (const character of query) {
+    const index = candidate.indexOf(character, offset);
+    if (index === -1) return false;
+    offset = index + character.length;
+  }
+  return true;
+}
+
 function renderProjectList() {
   const query = projectSearch.value.trim().replaceAll('/', '\\').toLowerCase();
   const matches = projectItems.filter(item =>
-    item.name.toLowerCase().includes(query) || item.directory.toLowerCase().includes(query));
+    matchesProjectQuery(item.name, query) || matchesProjectQuery(item.directory, query));
   if (projectSort.value === 'name') {
     matches.sort((a, b) => projectCollator.compare(a.name, b.name) || projectCollator.compare(a.directory, b.directory));
   } else {
@@ -339,12 +419,16 @@ function renderProjectList() {
   empty.textContent = projectItems.length ? '没有匹配的项目' : '暂无项目';
 }
 
-function renderProjects(snapshot, focusTerminal) {
+function renderProjects(snapshot) {
   activeId = snapshot.activeId;
   projectItems = snapshot.items;
   const project = snapshot.items.find(item => item.id === activeId);
-  terminalIde.hidden = !project;
-  openIde.title = project ? `在 IDE 中打开 ${project.name}` : '在 IDE 中打开项目';
+  updateTitle(project);
+  projectIde.hidden = !project;
+  projectIde.title = project ? `用 IDE 打开 ${project.name}` : '';
+  openFolder.hidden = !project;
+  infoTool.hidden = !project;
+  openFolder.title = project ? `在文件资源管理器中打开 ${project.directory}` : '';
   const ids = new Set(snapshot.items.map(item => item.id));
   for (const [id, group] of tabGroups) {
     if (ids.has(id)) continue;
@@ -361,30 +445,30 @@ function renderProjects(snapshot, focusTerminal) {
     void openTerminal(group);
   } else {
     renderTabs(group);
-    showTerminal(group?.active, focusTerminal);
+    showTerminal(group?.active, true);
   }
 }
 
-async function updateProjects(action, focusTerminal = true) {
+async function updateProjects(action) {
   if (busy) return;
   busy = true;
   addButton.disabled = true;
   placeholderAction.disabled = true;
-  openIde.disabled = true;
   projectIde.disabled = true;
+  openFolder.disabled = true;
+  hideProjectInfo();
+  openInfo.disabled = true;
   try {
-    renderProjects(await action(), focusTerminal);
+    renderProjects(await action());
   } catch (error) {
     console.error(error);
     report('无法更新项目列表。请检查文件夹和用户数据目录是否可访问。');
   } finally {
-    const savedIde = projectItems.find(item => item.id === activeId)?.ide ?? '';
-    projectIde.value = savedIde;
-    if (projectIde.selectedIndex < 0) projectIde.value = '';
     addButton.disabled = false;
     placeholderAction.disabled = false;
-    openIde.disabled = openingIde;
-    projectIde.disabled = false;
+    projectIde.disabled = openingIde;
+    openFolder.disabled = false;
+    openInfo.disabled = false;
     busy = false;
   }
 }
@@ -396,24 +480,94 @@ addButton.addEventListener('click', () => updateProjects(async () => {
 }));
 projectSearch.addEventListener('input', renderProjectList);
 projectSort.addEventListener('change', renderProjectList);
-projectIde.addEventListener('change', () => {
-  if (activeId) void updateProjects(() => api.setProjectIde(activeId, projectIde.value || null), false);
-});
-openIde.addEventListener('click', async () => {
-  if (!activeId || busy || openingIde) return;
+projectIde.addEventListener('change', async () => {
+  const ide = projectIde.value;
+  projectIde.value = '';
+  if (!ide || !activeId || busy || openingIde) return;
   openingIde = true;
-  openIde.disabled = true;
+  projectIde.disabled = true;
   try {
-    const result = await api.openProjectInIde(activeId);
+    const result = await api.openProjectInIde(activeId, ide);
     if (!result.ok) report(result.message);
   } catch (error) {
     console.error(error);
     report('无法在 IDE 中打开项目。');
   } finally {
     openingIde = false;
-    openIde.disabled = busy;
+    projectIde.disabled = busy;
   }
 });
+openFolder.addEventListener('click', async () => {
+  if (!activeId || busy) return;
+  try {
+    if (await api.openProjectFolder(activeId)) return;
+  } catch (error) {
+    console.error('Could not open project folder', error);
+  }
+  report('无法打开项目文件夹，请检查路径是否存在或可访问。');
+});
+function showProjectInfo() {
+  clearTimeout(hideInfoTimeout);
+  if (busy || !projectInfo.hidden) return;
+  const project = projectItems.find(item => item.id === activeId);
+  if (!project) return;
+  const request = ++infoRequest;
+  byId('project-info-name').textContent = project.name;
+  byId('project-info-directory').textContent = project.directory;
+  projectOrigin.textContent = '读取中…';
+  changeCount.textContent = '统计中…';
+  copyOrigin.disabled = true;
+  copyStatus.textContent = '';
+  projectInfo.hidden = false;
+  openInfo.setAttribute('aria-expanded', 'true');
+  api.getProjectOrigin(project.id).catch(() => null).then(origin => {
+    if (request !== infoRequest) return;
+    projectOrigin.textContent = origin === null ? '无法读取仓库信息' : origin || '未配置 origin';
+    copyOrigin.disabled = !origin;
+  });
+  api.getChangedFileCount(project.id).catch(() => null).then(count => {
+    if (request !== infoRequest) return;
+    changeCount.textContent = count === null ? '无法读取 Git 状态' : `${count} 个`;
+  });
+}
+
+function hideProjectInfo() {
+  clearTimeout(hideInfoTimeout);
+  infoRequest++;
+  projectInfo.hidden = true;
+  openInfo.setAttribute('aria-expanded', 'false');
+}
+
+infoTool.addEventListener('mouseenter', showProjectInfo);
+infoTool.addEventListener('mouseleave', () => {
+  hideInfoTimeout = setTimeout(hideProjectInfo, 180);
+});
+openInfo.addEventListener('focus', showProjectInfo);
+infoTool.addEventListener('focusout', event => {
+  if (!infoTool.contains(event.relatedTarget) && !infoTool.matches(':hover')) hideProjectInfo();
+});
+infoTool.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    openInfo.focus();
+    hideProjectInfo();
+  }
+});
+for (const button of projectInfo.querySelectorAll('.copy-info')) {
+  button.addEventListener('click', async () => {
+    const request = infoRequest;
+    let message;
+    try {
+      await navigator.clipboard.writeText(byId(button.dataset.copy).textContent);
+      message = '已复制';
+    } catch {
+      message = '复制失败，请检查剪贴板权限';
+    }
+    if (request !== infoRequest) return;
+    clearTimeout(copyStatusTimeout);
+    copyStatus.textContent = message;
+    copyStatusTimeout = setTimeout(() => { copyStatus.textContent = ''; }, 1800);
+  });
+}
 newTabButton.addEventListener('click', () => { void openTerminal(activeGroup()); });
 placeholderAction.addEventListener('click', () => {
   const group = activeGroup();
@@ -447,5 +601,11 @@ const shortcutControls = setupShortcuts(api, shortcut => {
   session.terminal.paste(shortcut.command);
   if (shortcut.runImmediately) api.sendInput(session.token, '\r');
 }, report);
+
+setupSidebarResize();
+api.getAppVersion().then(version => {
+  versionedTitle = `${appName} v${version}`;
+  updateTitle(projectItems.find(item => item.id === activeId));
+}).catch(error => console.error('Could not read app version', error));
 
 void updateProjects(api.listProjects);
