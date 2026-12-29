@@ -155,6 +155,8 @@ button:disabled { cursor: wait; opacity: .65; }
 }
 .project-row:hover { background: #e9e9f4; }
 .project-row.active { color: #443399; background: #e9e4fc; border-color: #dcd4fb; }
+.project-list.is-searching .project-row { padding-right: 10px; }
+.project-list.is-searching .remove-button { display: none; }
 .project-select {
   min-width: 0;
   padding: 0;

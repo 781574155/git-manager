@@ -409,6 +409,7 @@ function matchesProjectQuery(text, query) {
 
 function renderProjectList() {
   const query = projectSearch.value.trim().replaceAll('/', '\\').toLowerCase();
+  list.classList.toggle('is-searching', Boolean(query));
   const matches = projectItems.filter(item =>
     matchesProjectQuery(item.name, query) || matchesProjectQuery(item.directory, query));
   if (projectSort.value === 'name') {
